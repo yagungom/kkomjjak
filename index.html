@@ -16,7 +16,9 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/fx.css">
   <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/fx.js"></script>
   <!-- 방문 통계 (Vercel Web Analytics: 쿠키 없음, 같은 도메인에서만 불러옴) -->
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
@@ -36,7 +38,7 @@
         <div class="tn-setup">
           <div class="logo tn-logo">
             <h1><span class="l1">꼼짝!</span><span class="l2">무궁화</span></h1>
-            <p class="tagline">술래가 노래하면 <b>별을 톡톡</b>, 돌아보면 <b>꼼짝!</b></p>
+            <p class="tagline" data-rotate="*내 색 별*을 잡으면 더 빨리!|술래는 모두 *10명*이에요|움직이면 *출발점*으로!">술래가 노래하면 <b>별을 톡톡</b>, 돌아보면 <b>꼼짝!</b></p>
           </div>
           <div class="km-cards">
             <div class="card km-card">
@@ -130,7 +132,7 @@
       <section id="scr-result" class="screen passthrough">
         <div class="card tn-result">
           <div class="tn-res-title" id="res-title"></div>
-          <div class="tn-res-stats" id="res-stats"></div>
+          <div class="tn-res-stats" id="res-stats" data-countup></div>
           <div class="res-online" id="res-online" aria-live="polite"></div>
           <div class="row">
             <button type="button" class="btn btn-primary" id="btn-retry">1단계부터</button>
