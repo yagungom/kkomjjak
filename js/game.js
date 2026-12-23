@@ -12,10 +12,12 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const rnd = (a, b) => a + Math.random() * (b - a);
 const lerp = (a, b, t) => a + (b - a) * t;
 const INK = '#2b2140';
-const FONT = 'system-ui, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
+const FONT = 'Pretendard, system-ui, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
 const font = (px, w = 900) => `${w} ${px}px ${FONT}`;
 const CPU_NAMES = ['다람쥐', '토끼', '고양이', '강아지']; // 📱 컴퓨터 친구
 const tierOf = (i) => (i < 4 ? 0 : i < 7 ? 1 : 2); // 낮 · 노을 · 밤
+
+const DEMO_PAIRS = [['turtle', 'dino'], ['bear', 'owl'], ['robot', 'magician'], ['coach', 'doctor']]; // 첫 화면에 나오는 술래 짝
 
 export class Engine {
   constructor(canvas, sound) {
@@ -77,12 +79,30 @@ export class Engine {
   resume() { this.paused = false; this._last = performance.now(); }
   stop() { this.state = 'idle'; this.paused = false; this.hold = false; this.stars = []; this.balloons = []; }
 
-  // 시작 화면 뒤: 컴퓨터 친구들끼리 놀기 (소리 없음)
+  // 첫 화면·팝업 뒤: 제목 양옆에서 술래 둘이 노래하다가 휙 돌아보기 (소리 없음)
   startDemo() {
-    this.state = 'demo'; this.paused = false; this.hold = false; this.balloons = [];
-    this.stageIdx = Math.floor(Math.random() * SULLAE.length);
-    this.racers = [0, 1, 2, 3].map((i) => this._racer('cpu', i, CPU_NAMES[i]));
-    this._resetStage(); this.phase = 'rest'; this.phaseT = 0.5;
+    this.state = 'demo'; this.paused = false; this.hold = false; this.balloons = []; this.racers = []; this.stars = []; this.fx = [];
+    this.stageIdx = 0; this.sPose = 'back'; this.demoT = 0;
+    this.demoPair = DEMO_PAIRS[Math.floor(Math.random() * DEMO_PAIRS.length)];
+  }
+  _demo(dt) {
+    const before = this.sPose, T = 6.2;
+    this.demoT += dt;
+    const t = this.demoT % T;
+    this.sPose = t < 3.4 ? 'back' : t < 3.65 ? 'half' : t < 5.9 ? 'front' : 'half';
+    if (before !== this.sPose && (before === 'front' || this.sPose === 'front')) this.emit('demo-look', this.sPose === 'front');
+  }
+  _drawDemo() {
+    const W = this.W, H = this.H, wide = W > H;
+    const h = wide ? Math.min(H * 0.5, W * 0.27) : Math.min(H * 0.24, W * 0.46);
+    const spots = wide ? [[W * 0.14, H * 0.93], [W * 0.86, H * 0.93]] : [[W * 0.27, H * 0.34], [W * 0.73, H * 0.34]];
+    const sing = this.sPose === 'back' ? 1 : 0;
+    this.demoPair.forEach((id, i) => {
+      const [x, y] = spots[i], c = this.c;
+      c.save(); c.translate(x, y); c.rotate(Math.sin(this.t * 5 + i) * 0.035 * sing);
+      drawSullae(c, id, this.sPose, 0, -Math.abs(Math.sin(this.t * 5 + i)) * h * 0.03 * sing, h, { look: this.sPose === 'front' });
+      c.restore();
+    });
   }
 
   enterLobby(from = 1) {
@@ -182,7 +202,7 @@ export class Engine {
     this._updateBalloons(dt);
     if (this.paused) return;
 
-    if (this.state === 'demo') { this._play(dt, true); return; }
+    if (this.state === 'demo') { this._demo(dt); return; }
     if (this.state === 'lobby') { this._idleSullae(dt); return; }
     if (this.state === 'over') { this._idleSullae(dt); return; }
     if (!this.active) return;
@@ -204,7 +224,7 @@ export class Engine {
       this.introT += dt;
       if (this.introT >= RULES.INTRO_SEC) { this.state = 'play'; this.phaseT = 0; }
     } else if (this.state === 'play') {
-      this._play(dt, false);
+      this._play(dt);
     } else if (this.state === 'clear') {
       this.clearT += dt;
       if (this.clearT >= RULES.CLEAR_SEC) {
@@ -217,43 +237,43 @@ export class Engine {
   _idleSullae(dt) { this.sPose = 'back'; this.phaseT += dt; }
 
   // 술래 한 바퀴: 노래 → 돌아봄 → 쳐다봄 → 다시 뒤돌기 → 쉬기
-  _play(dt, demo) {
+  _play(dt) {
     const s = this.sullae, mode = this.mode;
     this.phaseT += dt;
-    if (!demo && this.clearPending < 0) { // 도착한 순간 시계를 멈춤
+    if (this.clearPending < 0) { // 도착한 순간 시계를 멈춤
       this.stageT += dt;
       if (this.stageT >= RULES.STAGE_LIMIT_SEC) { this._gameOver(false); return; }
     }
     if (this.clearPending >= 0) { // 도착 장면을 잠깐 보여 준 뒤 성공 화면
       this.clearPending -= dt;
       for (const r of this.racers) r.caughtT = Math.max(0, r.caughtT - dt);
-      if (this.clearPending < 0) { if (demo) this._demoNext(); else this._stageClear(); }
+      if (this.clearPending < 0) this._stageClear();
       return;
     }
-    const sfx = !demo;
     if (this.phase === 'chant') {
       const at = cycleAt(this.plan, this.phaseT);
       const feint = at.kind === 'feint';
-      if (feint && !this.feinting && sfx) this.sound.feint();
+      if (feint && !this.feinting) this.sound.feint();
       this.feinting = feint;
       this.sPose = feint ? (at.p < 0.75 ? 'half' : 'back') : 'back';
       if (at.kind === 'syl' && at.i !== this.lastSyl && at.i >= 0) {
         this.lastSyl = at.i;
         const ev = this.plan.events.find((e) => e.type === 'syl' && e.i === at.i);
-        if (sfx) this.sound.chant(s.voice, MELODY[at.i], ev?.dur || 0.3);
+        this.sound.chant(s.voice, MELODY[at.i], ev?.dur || 0.3);
       }
-      if (!feint) this._advance(dt, demo);
-      this._stars(dt, demo, !feint);
+      if (!feint) this._advance(dt);
+      this._stars(dt, !feint);
       if (this.phaseT >= this.plan.end) {
         this.phase = 'turning'; this.phaseT = 0;
-        if (sfx) { if (this.plan.cut < 10 && s.chunks) this.sound.whistleLong(); this.sound.turn(this.plan.sudden); if (this.plan.sudden && s.id === 'dino') this.sound.roar(); }
+        if (this.plan.cut < 10 && s.chunks) this.sound.whistleLong();
+        this.sound.turn(this.plan.sudden); if (this.plan.sudden && s.id === 'dino') this.sound.roar();
       }
     } else if (this.phase === 'turning') {
       const p = this.phaseT / this.plan.turn;
       this.sPose = p < 0.6 ? 'half' : 'front';
       if (this.phaseT >= this.plan.turn) {
         this.phase = 'look'; this.phaseT = 0; this.lookFlash = 0.9; this.shake = Math.max(this.shake, 6);
-        if (sfx) this.sound.freeze();
+        this.sound.freeze();
         for (const r of this.racers) {
           r.still.reset(); r.moving = false; r.judged = false; r.cpuCatch = null;
           if (r.kind === 'cpu' && !r.finished && Math.random() < s.cpu * (mode.tricks ? 1 : 0.5)) r.cpuCatch = rnd(0.35, Math.max(0.5, this.plan.look - 0.2));
@@ -262,8 +282,8 @@ export class Engine {
       }
     } else if (this.phase === 'look') {
       this.sPose = 'front';
-      if (s.scan && sfx && Math.floor(this.phaseT * 8) !== Math.floor((this.phaseT - dt) * 8)) this.sound.scanHum();
-      this._judge(dt, demo);
+      if (s.scan && Math.floor(this.phaseT * 8) !== Math.floor((this.phaseT - dt) * 8)) this.sound.scanHum();
+      this._judge(dt);
       if (this.phaseT >= this.plan.look) { this.phase = 'back'; this.phaseT = 0; for (const r of this.racers) r.judged = false; }
     } else if (this.phase === 'back') {
       this.sPose = 'half';
@@ -278,38 +298,32 @@ export class Engine {
     for (const r of this.racers) r.caughtT = Math.max(0, r.caughtT - dt);
   }
 
-  _demoNext() {
-    this.stageIdx = (this.stageIdx + 1 + Math.floor(Math.random() * 3)) % SULLAE.length;
-    this._resetStage(); this.phase = 'rest'; this.phaseT = -1.2; this.bgCache = null;
-  }
-
   // 노래하는 동안 저절로 앞으로
-  _advance(dt, demo) {
+  _advance(dt) {
     const v = RULES.SPEED * this.mode.speed;
     for (const r of this.racers) {
       if (r.finished || r.caughtT > 0.6) continue;
       let gain = v * dt;
-      if (r.kind === 'cpu' && Math.random() < 0.55 * dt) { gain += RULES.STAR_STEP; if (!demo) this._spark(this._laneXY(r), r.color.main, 5); }
-      this._move(r, gain, demo);
+      if (r.kind === 'cpu' && Math.random() < 0.55 * dt) { gain += RULES.STAR_STEP; this._spark(this._laneXY(r), r.color.main, 5); }
+      this._move(r, gain);
     }
   }
 
-  _move(r, gain, demo) {
+  _move(r, gain) {
     if (r.finished) return;
     r.pos = Math.min(RULES.TRACK, r.pos + gain);
     if (r.pos >= RULES.TRACK) {
       r.finished = true; r.place = ++this.places;
-      if (!demo) { this.sound.arrive(); this._text(this._laneXY(r).x - 40, this._laneXY(r).y - 26, `${r.place}등!`, r.color.dark, 30); }
+      this.sound.arrive(); this._text(this._laneXY(r).x - 40, this._laneXY(r).y - 26, `${r.place}등!`, r.color.dark, 30);
       const human = r.kind !== 'cpu';
-      if ((human || demo) && this.clearPending < 0 && (demo || !this.racers.some((q) => q !== r && q.kind !== 'cpu' && q.finished && q.place < r.place))) {
+      if (human && this.clearPending < 0 && !this.racers.some((q) => q !== r && q.kind !== 'cpu' && q.finished && q.place < r.place)) {
         this.clearPending = 1.0; this.clearWinner = r;
       }
     }
   }
 
   // ───────── 별 ─────────
-  _stars(dt, demo, canCollect) {
-    if (demo) return;
+  _stars(dt, canCollect) {
     const kidK = this.modeKey === 'kid' ? 1.2 : 1;
     for (const r of this.racers) {
       if (r.kind === 'cpu' || r.finished) continue;
@@ -417,14 +431,14 @@ export class Engine {
     return this.W * (0.2 + r.i * 0.2);
   }
 
-  _judge(dt, demo) {
+  _judge(dt) {
     const s = this.sullae, mode = this.mode;
     const thr = RULES.MOVE_THR * s.thr * mode.thr;
     for (const r of this.racers) {
       r.watched = false;
       if (r.finished || r.caughtT > 0) continue;
       if (r.kind === 'cpu') {
-        if (r.cpuCatch != null && this.phaseT >= r.cpuCatch) { r.cpuCatch = null; this._caught(r, demo); }
+        if (r.cpuCatch != null && this.phaseT >= r.cpuCatch) { r.cpuCatch = null; this._caught(r); }
         continue;
       }
       const x = this._racerX(r);
@@ -434,7 +448,7 @@ export class Engine {
         if (!watched || this.phaseT < RULES.TOUCH_GRACE) { r.moving = false; continue; }
         r.judged = true;
         r.moving = [...this.pointers.values()].some((p) => p.down && this._ownerOfPoint(p.x) === r);
-        if (r.still.step(r.moving, dt, RULES.TOUCH_HOLD * mode.hold)) this._caught(r, demo);
+        if (r.still.step(r.moving, dt, RULES.TOUCH_HOLD * mode.hold)) this._caught(r);
         continue;
       }
       // 카메라: 판정 유예 → 기준 자세 모으기 → 움직임 비교
@@ -445,15 +459,14 @@ export class Engine {
       r.judged = true;
       if (!r.still.ready) { if (this.newPose) r.still.collect(slot.body, this.poseDt); continue; }
       if (this.newPose) { const m = r.still.measure(slot.body); r.moving = m > thr; }
-      if (r.still.step(r.moving, dt, RULES.MOVE_HOLD * s.hold * mode.hold)) this._caught(r, demo);
+      if (r.still.step(r.moving, dt, RULES.MOVE_HOLD * s.hold * mode.hold)) this._caught(r);
     }
   }
 
-  _caught(r, demo) {
+  _caught(r) {
     const back = this.mode.back;
     r.pos = back == null ? 0 : Math.max(0, r.pos - back);
     r.caughtT = 1.4; r.combo = 0; r.moving = false; r.still.gauge = 0;
-    if (demo) return;
     this.sound.caught();
     this.shake = Math.max(this.shake, 12);
     const p = this._tagXY(r);
@@ -532,6 +545,7 @@ export class Engine {
     c.save();
     if (this.shake > 0) c.translate(rnd(-this.shake, this.shake), rnd(-this.shake, this.shake) * 0.6);
     this._drawBg();
+    if (this.state === 'demo') { this._drawDemo(); c.restore(); return; }
     if (this.camera && this.input?.hasFrame) {
       const v = this.view;
       c.drawImage(this.input.person, v.ox, v.oy, v.w, v.h);
@@ -541,7 +555,7 @@ export class Engine {
     this._drawStars();
     if (this.camera) this._drawCamTags(); else this._drawTouchTags();
     this._drawBubble();
-    if (!['idle', 'lobby', 'demo'].includes(this.state)) this._drawTrack();
+    if (!['idle', 'lobby'].includes(this.state)) this._drawTrack();
     this._drawHud();
     this._drawBalloons();
     this._drawFx();
@@ -594,9 +608,9 @@ export class Engine {
   _drawSullaeArea() {
     const c = this.c, L = this.L, s = this.sullae;
     const look = this.state === 'play' && this.phase === 'look';
-    const pose = (this.state === 'play' || this.state === 'demo') ? this.sPose : this.state === 'clear' ? 'front' : 'back';
+    const pose = this.state === 'play' ? this.sPose : this.state === 'clear' ? 'front' : 'back';
     let bob = 0;
-    if (pose === 'back' && (this.state === 'play' || this.state === 'demo') && this.phase === 'chant') bob = Math.abs(Math.sin(this.t * 7)) * 3;
+    if (pose === 'back' && this.state === 'play' && this.phase === 'chant') bob = Math.abs(Math.sin(this.t * 7)) * 3;
     if (s.twin) {
       const side = this.plan?.side || 'B';
       const turned = (k) => side === 'B' || side === k;
@@ -699,7 +713,7 @@ export class Engine {
       c.fillStyle = g > 0.6 ? '#ff4d4d' : g > 0.25 ? '#ffb000' : '#3ecfb2';
       c.beginPath(); c.roundRect(x - w / 2 + 3, y + 25, Math.max(10, (w - 6) * Math.max(g, 0.08)), 10, 5); c.fill();
       c.font = font(20); c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = INK;
-      c.fillText(g < 0.15 ? '❄' : '!', x + w / 2 + 6, y + 31);
+      c.fillText(g < 0.15 ? '얼음' : '!', x + w / 2 + 6, y + 31);
       c.restore();
     } else if (look && !r.watched && !r.finished && r.caughtT <= 0) {
       this._pill(x, y + 30, '휴~', '#ffffff', INK, 18);
@@ -715,10 +729,10 @@ export class Engine {
   _pill(x, y, text, bg, fg, size = 24) {
     const c = this.c;
     c.save(); c.font = font(size); c.textAlign = 'center'; c.textBaseline = 'middle';
-    const w = c.measureText(text).width + size * 1.1, h = size * 1.5;
-    c.fillStyle = bg; c.strokeStyle = INK; c.lineWidth = 3.5;
-    c.beginPath(); c.roundRect(x - w / 2, y - h / 2, w, h, h / 2); c.fill(); c.stroke();
-    c.fillStyle = fg; c.fillText(text, x, y + size * 0.04);
+    const w = c.measureText(text).width + size * 1.1, h = size * 1.6;
+    c.fillStyle = 'rgba(20,60,36,0.28)'; c.beginPath(); c.roundRect(x - w / 2, y - h / 2 + 4, w, h, h / 2); c.fill();
+    c.fillStyle = bg; c.beginPath(); c.roundRect(x - w / 2, y - h / 2, w, h, h / 2); c.fill();
+    c.fillStyle = fg; c.fillText(text, x, y + 1);
     c.restore();
   }
 
@@ -730,8 +744,8 @@ export class Engine {
     const cell = Math.min(s.twin && L.wide ? 36 : 40, (this.W - 60) / 11), w = cell * 10 + 34, h = 50;
     const x0 = L.wide ? L.sx + (s.twin ? 146 : 86) : L.sx - w / 2, y0 = L.bubbleY;
     c.save();
-    c.fillStyle = look ? '#ff4d4d' : 'rgba(255,255,255,0.93)'; c.strokeStyle = INK; c.lineWidth = 4;
-    c.beginPath(); c.roundRect(x0, y0, w, h, 24); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(20,60,36,0.28)'; c.beginPath(); c.roundRect(x0, y0 + 4, w, h, 25); c.fill();
+    c.fillStyle = look ? '#ff4d4d' : '#fff'; c.beginPath(); c.roundRect(x0, y0, w, h, 25); c.fill();
     c.textAlign = 'center'; c.textBaseline = 'middle';
     if (look) {
       c.font = font(34); c.fillStyle = '#fff'; c.fillText('꼼짝!', x0 + w / 2, y0 + h / 2 + 2);
@@ -766,8 +780,7 @@ export class Engine {
     if (!this.racers.length) return;
     const c = this.c, L = this.L, W = this.W, x0 = 120, x1 = W - 90;
     c.save();
-    c.fillStyle = 'rgba(255,250,242,0.9)'; c.strokeStyle = INK; c.lineWidth = 4;
-    c.beginPath(); c.roundRect(24, L.trackTop, W - 48, L.trackH, 18); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.94)'; c.beginPath(); c.roundRect(24, L.trackTop, W - 48, L.trackH, 18); c.fill();
     c.font = font(16, 800); c.fillStyle = '#7a6b8f'; c.textBaseline = 'middle';
     c.textAlign = 'left'; c.fillText('출발', 38, L.trackTop + 12);
     c.textAlign = 'right'; c.fillText('술래 앞', W - 38, L.trackTop + 12);
@@ -793,10 +806,10 @@ export class Engine {
     const c = this.c, s = this.sullae;
     if (!['play', 'intro', 'clear', 'countdown'].includes(this.state)) return;
     c.save();
-    this._pillLeft(20, 34, `${this.stageIdx + 1}단계 · ${s.name}${this.modeKey === 'kid' ? ' 🧒' : ''}`, '#fffaf2', INK, 24);
+    this._pillLeft(20, 34, `${this.stageIdx + 1}단계 · ${s.name}${this.modeKey === 'kid' ? '' : ''}`, '#fff', INK, 24);
     if (this.state === 'play' || this.state === 'clear') {
       const left = Math.max(0, RULES.STAGE_LIMIT_SEC - this.stageT);
-      this._pillLeft(20, 80, `⏱ ${this.stageT.toFixed(1)}초`, left < 15 && this.state === 'play' ? '#ffd0d0' : '#fffaf2', INK, 22);
+      this._pillLeft(20, 80, `${this.stageT.toFixed(1)}초`, left < 15 && this.state === 'play' ? '#ffd0d0' : '#fff', INK, 22);
       if (left < 15 && this.state === 'play') { c.font = font(18, 800); c.fillStyle = '#e8505a'; c.textAlign = 'left'; c.fillText(`${Math.ceil(left)}초 남았어요`, 24, 120); }
     }
     c.restore();
@@ -864,20 +877,20 @@ export class Engine {
     if (this.state === 'lobby') this._lobbyText();
     if (this.hold) {
       c.save(); c.fillStyle = 'rgba(20,12,50,0.55)'; c.fillRect(0, 0, W, H);
-      this._pill(W / 2, H / 2, '🙋 화면 안에 서 주세요', '#fffaf2', INK, 40); c.restore();
+      this._pill(W / 2, H / 2, '화면 안에 서 주세요', '#fff', INK, 40); c.restore();
     }
     if (this.camera && this.input?.close?.on && ['lobby', 'play', 'intro', 'countdown'].includes(this.state)) {
       const cl = this.input.close, v = this.view;
-      this._pill(clamp(v.ox + cl.x / this.W * v.w, 200, W - 200), clamp(v.oy + cl.y / this.H * v.h, 260, H - 160), '🙅 한 걸음 뒤로!', '#ffd93d', INK, 30);
+      this._pill(clamp(v.ox + cl.x / this.W * v.w, 200, W - 200), clamp(v.oy + cl.y / this.H * v.h, 260, H - 160), '한 걸음 뒤로!', '#ffd93d', INK, 30);
     }
     if (this.paused) { c.save(); c.fillStyle = 'rgba(20,12,50,0.3)'; c.fillRect(0, 0, W, H); c.restore(); }
   }
 
   _card(x, y, w, h) {
     const c = this.c;
-    c.save(); c.fillStyle = '#fffaf2'; c.strokeStyle = INK; c.lineWidth = 5;
-    c.beginPath(); c.roundRect(x, y + 6, w, h, 28); c.fillStyle = INK; c.fill();
-    c.beginPath(); c.roundRect(x, y, w, h, 28); c.fillStyle = '#fffaf2'; c.fill(); c.stroke(); c.restore();
+    c.save();
+    c.beginPath(); c.roundRect(x, y + 7, w, h, 28); c.fillStyle = '#c3dccb'; c.fill();
+    c.beginPath(); c.roundRect(x, y, w, h, 28); c.fillStyle = '#fff'; c.fill(); c.restore();
   }
 
   _introCard() {
@@ -916,7 +929,7 @@ export class Engine {
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.font = font(52); c.fillStyle = '#e8505a';
     const last = this.stageIdx + 1 >= SULLAE.length;
-    c.fillText(last ? '🎉 술래 10명 모두 이겼어요!' : `🎉 ${this.stageIdx + 1}단계 성공!`, W / 2, y + 62);
+    c.fillText(last ? '술래 10명 모두 이겼어요!' : `${this.stageIdx + 1}단계 성공!`, W / 2, y + 62);
     const order = [...this.racers].sort((a, b) => (a.finished ? a.place : 99) - (b.finished ? b.place : 99) || b.pos - a.pos);
     const t = this.times[this.times.length - 1] || 0;
     c.font = font(26, 800); c.fillStyle = INK;
@@ -930,9 +943,9 @@ export class Engine {
     const W = this.W;
     if (this.camera) {
       const n = this.lobbyBodies.length;
-      this._pill(W / 2, this.H - 52, n ? `${n}명 보여요 · 풍선을 손으로 톡!` : '한 줄로 나란히 서 주세요 (최대 4명)', '#fffaf2', INK, 28);
+      this._pill(W / 2, this.H - 52, n ? `${n}명 보여요 · 풍선을 손으로 톡!` : '한 줄로 나란히 서 주세요 (최대 4명)', '#fff', INK, 28);
     } else {
-      this._pill(W / 2, 300, this.touchPlay === 'duo' ? '화면 왼쪽 반은 1P, 오른쪽 반은 2P' : '별을 톡톡! 술래가 보면 손을 떼요', '#fffaf2', INK, 28);
+      this._pill(W / 2, 300, this.touchPlay === 'duo' ? '화면 왼쪽 반은 1P, 오른쪽 반은 2P' : '별을 톡톡! 술래가 보면 손을 떼요', '#fff', INK, 28);
     }
   }
 

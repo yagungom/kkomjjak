@@ -8,7 +8,6 @@ export function renderBoard(root, board, { my = null, myTeam = null, scopeLabel 
   root.replaceChildren();
   if (!board || board.total === 0) {
     root.append(el('div', { class: 'board-empty' },
-      el('div', { class: 'big', text: '🏁' }),
       el('div', { text: '아직 기록이 없어요' }),
       el('div', { class: 'sub', text: '1단계부터 해서 첫 기록의 주인공이 되어 보세요!' })));
     return;
@@ -18,8 +17,8 @@ export function renderBoard(root, board, { my = null, myTeam = null, scopeLabel 
     const pct = Math.max(1, Math.ceil(board.my_rank / board.total * 100));
     head.append(
       board.total === 1
-        ? el('div', { class: 'pct first' }, el('b', { text: '🎉 첫 기록!' }))
-        : el('div', { class: 'pct' }, el('span', { class: 'pct-label', text: board.my_rank === 1 ? '🏆 상위' : '상위' }), el('b', { text: `${pct}%` })),
+        ? el('div', { class: 'pct first' }, el('b', { text: '첫 기록!' }))
+        : el('div', { class: 'pct' }, el('span', { class: 'pct-label', text: '상위' }), el('b', { text: `${pct}%` })),
       el('div', { class: 'rank-line', text: `${scopeLabel} 기록 ${formatNum(board.total)}개 중 ${formatNum(board.my_rank)}등` }),
     );
   } else {
@@ -72,15 +71,14 @@ function table(board, myTeam, my) {
   const tb = el('table', { class: 'top-table' });
   tb.append(el('thead', {}, el('tr', {}, el('th', { text: '순위' }), el('th', { text: '팀' }), el('th', { text: '단계' }), el('th', { text: '시간' }), el('th', { text: '날짜' }))));
   const body = el('tbody');
-  const medal = ['🥇', '🥈', '🥉'];
   let markedMine = false;
   for (const r of board.top) {
     const mine = !markedMine && my && myTeam && r.team === myTeam && r.stages === my.stages && Math.abs(r.time - my.time) < 0.06;
     if (mine) markedMine = true;
     body.append(el('tr', { class: mine ? 'mine' : '' },
-      el('td', { class: 'rk', text: medal[r.rank - 1] || String(r.rank) }),
+      el('td', { class: 'rk', text: String(r.rank) }),
       el('td', { class: 'tm', text: r.team }),
-      el('td', { class: 'sc', text: `${r.stages}단계${r.stages >= 10 ? ' 👑' : ''}` }),
+      el('td', { class: 'sc', text: `${r.stages}단계` }),
       el('td', { class: 'stg', text: `${r.time.toFixed(1)}초` }),
       el('td', { class: 'dt', text: kstDateLabel(r.at) }),
     ));
