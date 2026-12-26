@@ -21,9 +21,11 @@ const fakeCam = params.has('fakecam') ? clamp(Number(params.get('fakecam')) || 2
 // ── 설정 (이 기기에만 저장) ──
 const DEFAULTS = {
   play: 'camera', touch: 'solo', mode: 'normal', team: '',
-  facing: 'environment', cameraId: '', mirror: true, sfx: true, quality: 'high', debug: false, lag: 'normal',
+  facing: 'user', cameraId: '', mirror: true, sfx: true, quality: 'high', debug: false, lag: 'normal',
 };
 const settings = { ...DEFAULTS, ...store.get('km.settings.v1', {}) };
+// 앞쪽 카메라 먼저: 예전엔 뒤쪽이 기본이라 고르지 않은 기기에도 뒤쪽이 저장돼 있어서, 한 번만 앞쪽으로 되돌림 (그 뒤에 고른 것은 그대로 기억)
+if (!settings.frontFirst) { settings.facing = 'user'; settings.cameraId = ''; settings.frontFirst = true; }
 if (!MODES[settings.mode]) settings.mode = 'normal';
 if (!QUALITY[settings.quality]) settings.quality = 'high';
 if (!DISPLAY_LAG[settings.lag]) settings.lag = 'normal';
