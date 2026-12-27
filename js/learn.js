@@ -29,11 +29,11 @@ export function startLearn(G, opts) {
   return G.coach = new Coach({
     ...opts, key: KEY, input: touch ? 'touch' : 'camera', here: () => touch || people.some((r) => G.tracker.visible(r.slot, 1200)),
     steps: [
-      { id: 'star', say: touch ? '노란 별을 톡톡 눌러요!' : '노란 별을 손으로 잡아요!', side: 'R', enter() { for (const r of people) r.combo = 0; },
+      { id: touch ? 'star-touch' : 'star', say: touch ? '노란 별을 톡톡 눌러요!' : '노란 별을 손으로 잡아요!', side: 'R', enter() { for (const r of people) r.combo = 0; },
         kid: touch ? null : (q) => ({ shirt: mine, R: at(q, 0.2, [58, 74], 0.7, [78, -62], 1.3, [78, -62], 1.7, [58, 74]), look: at(q, 0.2, 0, 0.6, 0.7, 1.3, 0.7, 1.7, 0), face: q > 0.7 && q < 1.4 ? 'open' : 'smile' }), prop: (c, q) => { if (q < 0.75) star(c, 236, 78, 26, '#ffd23f', 0, 5); },
         finger: touch ? () => { const s = G.stars.find((s) => !s.got && s.age > 0.2); return s ? { x: s.x / G.W, y: s.y / G.H } : null; } : null,
         done: () => people.every((r) => r.combo > 0) && people.reduce((a, r) => a + r.combo, 0) > 1 },
-      { id: 'freeze', say: touch ? '술래가 돌아보면 손을 떼요!' : '술래가 돌아보면 꼼짝 말아요!', side: 'R', loop: 2.6, enter() { still = true; passed = false; sing(); },
+      { id: touch ? 'freeze-touch' : 'freeze', say: touch ? '술래가 돌아보면 손을 떼요!' : '술래가 돌아보면 꼼짝 말아요!', side: 'R', loop: 2.6, enter() { still = true; passed = false; sing(); },
         kid: touch ? null : (q) => (q < 1 ? { shirt: mine, back: true, step: q * 10, L: [-56, 58 + Math.sin(q * 10) * 10], R: [56, 58 - Math.sin(q * 10) * 10] } : { shirt: mine, L: [-74, -40], R: [66, 24], face: 'shut' }), prop: statue,
         done: () => passed },
     ],
