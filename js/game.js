@@ -6,6 +6,7 @@
 import { SCREEN, RULES, MODES, PLAYER_COLORS, PERSON_VIEW, MAX_PLAYERS } from './config.js';
 import { SULLAE, CHANT, MELODY, planCycle, cycleAt } from './sullae.js';
 import { ART, loadArt, drawSullae } from './art.js';
+import { Juice } from './juice.js';
 import { Tracker, Stillness, segDist2 } from './players.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -36,6 +37,7 @@ export class Engine {
     this.stageIdx = 0; this.times = [];
     this.debug = false; this.t = 0; this.shake = 0;
     this.bgCache = null;
+    this.juice = new Juice({ ink: INK, font }); // 잡기·성공 순간 손맛 (js/juice.js)
     loadArt(() => { this.bgCache = null; });
     this._bindTouch();
     this._last = performance.now();
@@ -318,7 +320,8 @@ export class Engine {
     r.pos = Math.min(RULES.TRACK, r.pos + gain);
     if (r.pos >= RULES.TRACK) {
       r.finished = true; r.place = ++this.places;
-      this.sound.arrive(); this._text(this._laneXY(r).x - 40, this._laneXY(r).y - 26, `${r.place}등!`, r.color.dark, 30);
+      this.sound.arrive(); { const q = this._laneXY(r); this.juice.hit(q.x, q.y, { c: r.color.main, p: 0.6 }); }
+      this._text(this._laneXY(r).x - 40, this._laneXY(r).y - 26, `${r.place}등!`, r.color.dark, 30);
       const human = r.kind !== 'cpu';
       if (human && this.clearPending < 0 && !this.racers.some((q) => q !== r && q.kind !== 'cpu' && q.finished && q.place < r.place)) {
         this.clearPending = 1.0; this.clearWinner = r;
@@ -415,9 +418,10 @@ export class Engine {
     st.got = true; st.gotAt = st.age;
     r.combo++;
     this.sound.star(r.combo);
-    this._spark(st, r.color.main, 14);
-    this._spark(st, '#ffd93d', 10);
-    this._text(st.x, st.y - st.r - 8, '슝!', r.color.dark, 30);
+    this.sound.pow(0.4);
+    this.juice.hit(st.x, st.y, { c: r.color.main, p: 0.6, word: '슝!' });
+    if (r.kind === 'touch') this.juice.buzz();
+    if (this.state !== 'learn') { const q = this._laneXY(r); this.juice.fly(st.x, st.y, q.x, q.y, { c: '#ffd93d', n: 3 }); } // 별 힘이 내 말로 날아가서 앞으로 슝
     this._move(r, RULES.STAR_STEP, false);
   }
 
@@ -472,9 +476,11 @@ export class Engine {
     r.pos = back == null ? 0 : Math.max(0, r.pos - back);
     r.caughtT = 1.4; r.combo = 0; r.moving = false; r.still.gauge = 0;
     this.sound.caught();
-    this.shake = Math.max(this.shake, 12);
+    this.shake = Math.max(this.shake, 6);
     const p = this._tagXY(r);
     const y = r.kind === 'touch' ? (this.L.playTop + this.L.playBottom) / 2 - 120 : p.y - 30;
+    this.juice.hit(p.x, y + this.juice.u * 14, { c: '#e8505a', p: 0.85 }); this.sound.pow(0.8);
+    if (r.kind === 'touch') this.juice.buzz([40, 40, 40]);
     this._text(p.x, y, this.state === 'learn' ? '걸렸다! 다시!' : back == null ? '걸렸다! 처음으로' : '걸렸다! 뒤로', '#e8505a', 34);
   }
 
@@ -491,6 +497,7 @@ export class Engine {
     for (let i = 0; i < 90; i++) this.fx.push({ kind: 'conf', x: rnd(0, this.W), y: rnd(-200, -10), vx: rnd(-60, 60), vy: rnd(120, 300), rot: rnd(0, 6), vr: rnd(-6, 6), color: cols[i % cols.length], age: 0, life: 3.2 });
   }
   _updateFx(dt) {
+    this.juice.update(dt);
     for (const f of this.fx) {
       f.age += dt;
       if (f.kind === 'spark') { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 700 * dt; }
@@ -516,7 +523,7 @@ export class Engine {
   }
   popBalloon(b) {
     if (b.popped) return;
-    b.popped = 0.001; this.sound.pop(); this._spark(b, b.color, 18);
+    b.popped = 0.001; this.sound.pop(); this.sound.pow(0.5); this.juice.hit(b.x, b.y, { c: b.color, p: 0.7 });
     if (b.action === 'start') { if (!this.start(this.lobbyFrom || 1)) b.popped = 0; }
     else this.emit('balloon', b.action);
   }
@@ -547,6 +554,7 @@ export class Engine {
   draw() {
     const c = this.c, W = this.W, H = this.H;
     c.save();
+    this.juice.fit(this.W, this.H); this.juice.push(c);
     if (this.shake > 0) c.translate(rnd(-this.shake, this.shake), rnd(-this.shake, this.shake) * 0.6);
     this._drawBg();
     if (this.state === 'demo') { this._drawDemo(); c.restore(); return; }
@@ -562,7 +570,7 @@ export class Engine {
     if (!['idle', 'lobby', 'learn'].includes(this.state)) this._drawTrack();
     this._drawHud();
     this._drawBalloons();
-    this._drawFx();
+    this._drawFx(); this.juice.draw(c);
     this._drawOverlay();
     c.restore();
     if (this.debug) this._drawDebug();
@@ -658,7 +666,7 @@ export class Engine {
     for (const st of this.stars) {
       const t = st.age, appear = clamp(t / 0.25, 0, 1), fade = clamp((st.life - t) / 0.6, 0, 1);
       let s = st.r * (0.4 + 0.6 * appear) * (st.got ? 1 + (t - st.gotAt) * 3 : 1);
-      const alpha = st.got ? clamp(1 - (t - st.gotAt) / 0.4, 0, 1) : fade;
+      const alpha = st.got ? clamp(1 - (t - st.gotAt) / 0.12, 0, 1) : fade;
       if (!st.got && !st.frozen) s *= 1 + Math.sin(t * 6 + st.spin) * 0.05;
       c.save(); c.globalAlpha = alpha; c.translate(st.x, st.y); c.rotate(Math.sin(t * 2 + st.spin) * 0.25);
       const col = st.frozen ? '#c7c2d4' : '#ffd93d';
