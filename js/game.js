@@ -56,6 +56,7 @@ export class Engine {
   setInput(v) { this.input = v; this.touchPlay = null; }
   setTouch(kind) { this.input = null; this.touchPlay = kind; }
   get camera() { return !!this.input; }
+  get playing() { return this.state === 'play' || this.state === 'learn'; } // 따라 하기도 술래·별·판정 그림은 똑같이
   get active() { return ['countdown', 'intro', 'play', 'clear'].includes(this.state); }
   get sullae() { return SULLAE[this.stageIdx] || SULLAE[0]; }
 
@@ -114,8 +115,9 @@ export class Engine {
   }
 
   // 경기 시작 (from = 몇 단계부터). 1단계부터 한 판만 랭킹에 올라감
-  start(from = 1) {
-    if (this.camera) {
+  //  처음이면 경기 대신 따라 하기부터 (js/learn.js). 다 하면 start(from, true) 로 진짜 경기 시작
+  start(from = 1, learned = false) {
+    if (learned) { /* 따라 하기에서 정한 선수 그대로 */ } else if (this.camera) {
       const bodies = this.lobbyBodies.length ? this.lobbyBodies : this.tracker.preview(this.input.persons || [], this.view, MAX_PLAYERS);
       if (!bodies.length) { this.emit('need-people'); return false; }
       this.tracker.lock(bodies);
@@ -124,6 +126,7 @@ export class Engine {
     this.from = clamp(from, 1, SULLAE.length);
     this.stageIdx = this.from - 1; this.times = [];
     this.balloons = []; this.stars = []; this.fx = [];
+    if (!learned && this.wantLearn?.()) { this.paused = false; this.hold = false; this.emit('learn'); return true; }
     this.state = 'countdown'; this.cd = RULES.COUNTDOWN_SEC; this._lastCd = -1;
     this.paused = false; this.hold = false; this.absentMs = 0; this.backMs = 0;
     this.emit('countdown');
@@ -205,6 +208,7 @@ export class Engine {
     if (this.state === 'demo') { this._demo(dt); return; }
     if (this.state === 'lobby') { this._idleSullae(dt); return; }
     if (this.state === 'over') { this._idleSullae(dt); return; }
+    if (this.state === 'learn') { this.learnStep(dt); return; }
     if (!this.active) return;
 
     // 카메라: 아무도 안 보이면 잠깐 멈춤
@@ -471,7 +475,7 @@ export class Engine {
     this.shake = Math.max(this.shake, 12);
     const p = this._tagXY(r);
     const y = r.kind === 'touch' ? (this.L.playTop + this.L.playBottom) / 2 - 120 : p.y - 30;
-    this._text(p.x, y, back == null ? '걸렸다! 처음으로' : '걸렸다! 뒤로', '#e8505a', 34);
+    this._text(p.x, y, this.state === 'learn' ? '걸렸다! 다시!' : back == null ? '걸렸다! 처음으로' : '걸렸다! 뒤로', '#e8505a', 34);
   }
 
   // ───────── 효과 ─────────
@@ -535,7 +539,7 @@ export class Engine {
     window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
   _touchCheck() {
-    if (this.state !== 'play' || this.phase !== 'chant' || this.feinting || this.paused) return;
+    if (!this.playing || this.phase !== 'chant' || this.feinting || this.paused) return;
     for (const st of this.stars) if (!st.got && !st.frozen && this._hitStar(st)) this._collect(st);
   }
 
@@ -551,11 +555,11 @@ export class Engine {
       c.drawImage(this.input.person, v.ox, v.oy, v.w, v.h);
     }
     this._drawSullaeArea(); // 술래가 돌아보는 게 언제나 잘 보이게 사람보다 위에
-    if (this.touchPlay && ['play', 'intro', 'countdown', 'clear', 'lobby'].includes(this.state)) this._drawAreas();
+    if (this.touchPlay && ['play', 'intro', 'countdown', 'clear', 'lobby', 'learn'].includes(this.state)) this._drawAreas();
     this._drawStars();
     if (this.camera) this._drawCamTags(); else this._drawTouchTags();
     this._drawBubble();
-    if (!['idle', 'lobby'].includes(this.state)) this._drawTrack();
+    if (!['idle', 'lobby', 'learn'].includes(this.state)) this._drawTrack();
     this._drawHud();
     this._drawBalloons();
     this._drawFx();
@@ -607,10 +611,10 @@ export class Engine {
 
   _drawSullaeArea() {
     const c = this.c, L = this.L, s = this.sullae;
-    const look = this.state === 'play' && this.phase === 'look';
-    const pose = this.state === 'play' ? this.sPose : this.state === 'clear' ? 'front' : 'back';
+    const look = this.playing && this.phase === 'look';
+    const pose = this.playing ? this.sPose : this.state === 'clear' ? 'front' : 'back';
     let bob = 0;
-    if (pose === 'back' && this.state === 'play' && this.phase === 'chant') bob = Math.abs(Math.sin(this.t * 7)) * 3;
+    if (pose === 'back' && this.playing && this.phase === 'chant') bob = Math.abs(Math.sin(this.t * 7)) * 3;
     if (s.twin) {
       const side = this.plan?.side || 'B';
       const turned = (k) => side === 'B' || side === k;
@@ -683,7 +687,7 @@ export class Engine {
       });
       return;
     }
-    if (!['countdown', 'intro', 'play', 'clear'].includes(this.state)) return;
+    if (!['countdown', 'intro', 'play', 'clear', 'learn'].includes(this.state)) return;
     for (const r of this.racers) {
       if (!this.tracker.visible(r.slot, 900)) continue;
       const p = this._tagXY(r);
@@ -692,7 +696,7 @@ export class Engine {
     }
   }
   _drawTouchTags() {
-    if (!['countdown', 'intro', 'play', 'clear'].includes(this.state)) return;
+    if (!['countdown', 'intro', 'play', 'clear', 'learn'].includes(this.state)) return;
     for (const r of this.racers) {
       if (r.kind !== 'touch') continue;
       const p = this._tagXY(r);
@@ -701,7 +705,7 @@ export class Engine {
     }
   }
   _tag(r, x, y) {
-    const c = this.c, look = this.state === 'play' && this.phase === 'look';
+    const c = this.c, look = this.playing && this.phase === 'look';
     let label = r.name;
     if (r.finished) label = `${r.name} ${r.place}등`;
     this._pill(x, y, label, r.color.main, '#fff', 26);
@@ -854,7 +858,7 @@ export class Engine {
   _drawOverlay() {
     const c = this.c, W = this.W, H = this.H, L = this.L;
     // 쳐다보는 동안: 화면 가장자리가 빨갛게
-    if (this.state === 'play' && this.phase === 'look') {
+    if (this.playing && this.phase === 'look') {
       const a = 0.35 + Math.sin(this.t * 8) * 0.1;
       c.save(); c.strokeStyle = `rgba(255,60,60,${a})`; c.lineWidth = 26; c.strokeRect(0, 0, W, H); c.restore();
       if (this.lookFlash > 0) {
